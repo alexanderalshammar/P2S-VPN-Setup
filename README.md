@@ -1,8 +1,8 @@
 # Säker Point-to-Site (P2S) VPN till Hemmalabbet med MikroTik & WireGuard
 
-Denna guide beskriver hur man sätter upp en privat **Point-to-Site (P2S) VPN-tunnel** direkt i en **MikroTik-router (RouterOS v7)** för att säkert administrera en **Proxmox VE-server** på distans via SSH. 
+Denna guide beskriver hur man sätter upp en privat **Point-to-Site (P2S) VPN-tunnel** direkt i en **MikroTik-router (RouterOS v7)** för att säkert administrera en **Proxmox VE-server** på distans.
 
-Till skillnad från traditionella lösningar där en separat server (t.ex. en Raspberry Pi) agerar VPN-server bakom en port-forwarding-regel, termineras tunneln här direkt i nätverkets edge-router. Det minskar antalet felkällor, eliminerar onödig port-forwarding och möjliggör granulär brandväggskontroll (Zero Trust) mellan VPN-subnätet och det lokala nätverket.
+Till skillnad från traditionella lösningar där en separat server (t.ex. en Raspberry Pi) agerar VPN-server bakom en port-forwarding-regel, termineras tunneln här direkt i nätverkets edge-router. Det innebär att antalet felkällor minskas, eliminerar onödig port-forwarding och möjliggör granulär brandväggskontroll (Zero Trust) mellan VPN-subnätet och det lokala nätverket.
 
 ---
 
@@ -175,4 +175,4 @@ För att säkerställa att tunneln och brandväggsreglerna fungerar som avsett:
 
 ## Resultat
 
-Genom att terminera WireGuard direkt i MikroTik-routern har en säker, krypterad och resurssnål P2S-lösning etablerats. Lösningen ger omedelbar SSH-åtkomst till Proxmox-miljön från valfri plats utan att exponera interna tjänster mot internet eller ge VPN-klienten okontrollerad åtkomst till resten av hemmanätverket.
+Genom att avsluta WireGuard-tunneln direkt i MikroTik-routern så får vi en säker, krypterad och resurssnål P2S-lösning. Lösningen ger därför remote access till Proxmox-miljön från valfri plats utan att exponera interna tjänster mot internet eller att ge VPN-klienten okontrollerad åtkomst till resten av hemmanätverket.

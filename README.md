@@ -9,19 +9,19 @@ Till skillnad från traditionella lösningar där en separat server (t.ex. en Ra
 ## Arkitektur & Enterprise-motsvarighet
 
     [Bärbar Dator (WireGuard-klient)] 
-           │  Krypterad UDP/51820-tunnel (10.200.200.2/32)
+           │  Krypterad UDP/<VPN_PORT>-tunnel (<VPN_KLIENT_1_IP>/32)
            ▼
     [MikroTik Router (VPN Gateway)] ──► Brandväggsfilter (Tillåt endast SSH TCP/22)
-           │  Routad intern trafik (VLAN 10)
+           │  Routad intern trafik (<VLAN_ID>)
            ▼
-    [Proxmox Server (Hemmanätverk)] (192.168.10.50)
+    [Proxmox Server (Hemmanätverk)] (<PROXMOX_IP>)
 
 | Komponent i Hemmalabbet | Motsvarighet i Enterprise / Molnet (t.ex. Azure) |
 | :--- | :--- |
 | **MikroTik RouterOS (WireGuard)** | Azure VPN Gateway / Edge Firewall |
-| **WireGuard-subnät (`10.200.200.0/24`)** | P2S VPN Address Pool |
+| **WireGuard-subnät (`<VPN_SUBNAT>`)** | P2S VPN Address Pool |
 | **MikroTik Firewall Filter Rules** | Network Security Groups (NSG) / ACL:er |
-| **Proxmox VE (`192.168.10.50`)** | On-prem / IaaS-resurs i privat VNet/VLAN |
+| **Proxmox VE (`<PROXMOX_IP>`)** | On-prem / IaaS-resurs i privat VNet/VLAN |
 
 ---
 
@@ -30,9 +30,9 @@ Till skillnad från traditionella lösningar där en separat server (t.ex. en Ra
 Målet med projektet är att kunna arbeta var som helst ifrån med en bärbar dator och nå Proxmox-miljön hemma utan att exponera SSH (port 22) eller Proxmox webbgränssnitt (port 8006) mot det publika internet.
 
 ### Varför WireGuard direkt i MikroTik?
-* **Inbyggt i kärnan:** Sedan RouterOS v7 finns WireGuard inbyggt direkt i Linux-kärnan, vilket ger minimal overhead och hög genomströmning.
-* **Kryptografisk identitet:** Varje klient får ett eget nyckelpar. Om den bärbara datorn tappas bort räcker det att ta bort dess publika nyckel i routern för att återkalla åtkomsten – utan att påverka andra enheter.
-* **Tyst kryptografi (Stealth):** WireGuard svarar aldrig på paket som saknar en giltig kryptografisk nyckel. För en extern portskanner ser porten helt stängd ut.
+- **Inbyggt i kärnan:** Sedan RouterOS v7 finns WireGuard inbyggt direkt i Linux-kärnan, vilket ger minimal overhead och hög genomströmning.
+- **Kryptografisk identitet:** Varje klient får ett eget nyckelpar. Om den bärbara datorn tappas bort räcker det att ta bort dess publika nyckel i routern för att återkalla åtkomsten – utan att påverka andra enheter.
+- **Tyst kryptografi (Stealth):** WireGuard svarar aldrig på paket som saknar en giltig kryptografisk nyckel. För en extern portskanner ser porten helt stängd ut.
 
 ---
 
@@ -41,7 +41,7 @@ Målet med projektet är att kunna arbeta var som helst ifrån med en bärbar da
 Innan konfigurationen påbörjas bör systemet vara uppdaterat och ha en stabil adress utåt.
 
 ### Uppdatering och Backup
-1. Anslut till routern via **WinBox**
+1. Anslut till routern via **WinBox**.
 2. Skapa en säkerhetskopia under **Files → Backup** innan ändringar görs.
 3. Uppdatera både **RouterOS** (**System → Packages → Check For Updates**) och routerns **Firmware** (**System → RouterBOARD → Upgrade**) till version 7 eller senare.
 
@@ -49,7 +49,7 @@ Innan konfigurationen påbörjas bör systemet vara uppdaterat och ha en stabil 
 Hemmaabonnemang tilldelas oftast en dynamisk publik IP-adress via DHCP (vilket syns genom flaggan `D` under **IP → Addresses**). Om internetleverantören byter IP-adress slutar VPN-klienten att hitta hem.
 1. Gå till **IP → Cloud** i WinBox.
 2. Kryssa i **DDNS Enabled** och klicka på **Apply**.
-3. Kopiera det genererade DNS-namnet (`<serienummer>.sn.mynetname.net`). Routern uppdaterar nu automatiskt detta namn mot MikroTiks molnservrar så fort WAN-adressen ändras.
+3. Kopiera det genererade DNS-namnet (`<DIN_DDNS_ADRESS>.sn.mynetname.net`). Routern uppdaterar nu automatiskt detta namn mot MikroTiks molnservrar så fort WAN-adressen ändras.
 
 ---
 
@@ -59,20 +59,20 @@ Här skapas ett virtuellt Layer-3-gränssnitt på routern. Även om det inte är
 
 1. Öppna **WireGuard** i vänstermenyn i WinBox och klicka på **+** under fliken **WireGuard**.
 2. Konfigurera gränssnittet:
-   * **Name:** `wg-p2s`
-   * **Listen Port:** `51820` *(Ligger i det dynamiska/privata portintervallet 49152–65535 för att undvika krockar med systemtjänster. Om fler tunnlar skapas senare måste varje gränssnitt ha en unik port, t.ex. `51821`).*
-   * **MTU:** `1420`
+   - **Name:** `wg-p2s`
+   - **Listen Port:** `<VPN_PORT>` *(Välj en port i det privata intervallet 49152–65535 för att undvika krockar med systemtjänster).*
+   - **MTU:** `1420`
 3. Klicka på **Apply**. RouterOS genererar nu ett **Private Key** och ett **Public Key**.
 4. **Kopiera routerns Public Key** (den privata nyckeln lämnar aldrig routern).
 
 ### Tilldela VPN-subnät (Layer 3-routning)
 1. Gå till **IP → Addresses** och klicka på **+**.
 2. Ange:
-   * **Address:** `10.200.200.1/24`
-   * **Interface:** `wg-p2s`
+   - **Address:** `<VPN_GATEWAY_IP>/<PREFIX>`
+   - **Interface:** `wg-p2s`
 3. Klicka på **OK**.
 
-> **Nätverksnotering:** När en IP-adress läggs på `wg-p2s` skapar RouterOS automatiskt en dynamisk route (`DC`) i routingtabellen. Det gör att routern vet att svarstrafik från Proxmox som ska tillbaka till `10.200.200.0/24` ska skickas in i WireGuard-tunneln. *(Om du vill lägga till en kommentar på en dynamisk route i WinBox måste den först göras statisk).*
+> **Nätverksnotering:** När en IP-adress läggs på `wg-p2s` skapar RouterOS automatiskt en dynamisk route (`DC`) i routingtabellen. Det gör att routern vet att svarstrafik från Proxmox som ska tillbaka till `<VPN_SUBNAT>` ska skickas in i WireGuard-tunneln. *(Om du vill lägga till en kommentar på en dynamisk route i WinBox måste den först göras statisk).*
 
 ---
 
@@ -85,31 +85,31 @@ Här skapas ett virtuellt Layer-3-gränssnitt på routern. Även om det inte är
 
     [Interface]
     PrivateKey = <KLIENTENS_PRIVATE_KEY>
-    Address = 10.200.200.2/32
-    DNS = 1.1.1.1
+    Address = <VPN_KLIENT_1_IP>/32
+    DNS = <DNS_SERVER_IP>
 
     [Peer]
     PublicKey = <MIKROTIK_PUBLIC_KEY>
-    Endpoint = <DITT_DDNS_NAMN>.sn.mynetname.net:51820
-    AllowedIPs = 192.168.10.0/24, 10.200.200.0/24
+    Endpoint = <DIN_DDNS_ADRESS>.sn.mynetname.net:<VPN_PORT>
+    AllowedIPs = <LAN_SUBNAT>, <VPN_SUBNAT>
     PersistentKeepalive = 25
 
 ### Viktiga säkerhets- och routningsval i klienten:
-* **Split Tunneling (`AllowedIPs`):** Genom att ange `192.168.10.0/24` (där Proxmox finns) och `10.200.200.0/24` (själva tunneln) istället för `0.0.0.0/0` aktiveras **Split Tunneling**. Endast trafik till hemmalabbet går via VPN-tunneln, medan vanlig internettrafik går direkt via datorns lokala uppkoppling. *(Körs en annan VPN-klient samtidigt, t.ex. Proton VPN, måste Split Tunneling även konfigureras där så att trafik till dessa subnät släpps förbi).*
-* **Lokal namnuppslagning:** Om lokala värdnamn läggs i Windows `hosts`-fil kommer verktyg som `ssh` och `ping` att använda dem direkt, medan diagnostikverktyget `nslookup` kringgår `hosts`-filen och frågar den aktiva DNS-servern direkt.
+- **Split Tunneling (`AllowedIPs`):** Genom att ange `<LAN_SUBNAT>` (det lokala server-subnätet) och `<VPN_SUBNAT>` (själva VPN-tunneln) istället för en global catch-all-rutt aktiveras **Split Tunneling**. Endast trafik till hemmalabbet går via VPN-tunneln, medan vanlig internettrafik går direkt via datorns lokala uppkoppling. *(Körs en annan VPN-klient samtidigt måste Split Tunneling även konfigureras där så att trafik till dessa subnät släpps förbi).*
+- **Lokal namnuppslagning:** Om lokala värdnamn läggs i datorns `hosts`-fil kommer verktyg som `ssh` och `ping` att använda dem direkt, medan diagnostikverktyget `nslookup` kringgår `hosts`-filen och frågar den aktiva DNS-servern direkt.
 
 ---
 
 ## Steg 4: Registrera Klienten som Peer i MikroTik
 
-WireGuard använder **Cryptokey Routing** – routern knyter en specifik IP-adress (`10.200.200.2/32`) till en specifik publik nyckel och droppar alla paket där avsändar-IP och kryptografisk signatur inte matchar.
+WireGuard använder **Cryptokey Routing** – routern knyter en specifik IP-adress (`<VPN_KLIENT_1_IP>/32`) till en specifik publik nyckel och droppar alla paket där avsändar-IP och kryptografisk signatur inte matchar.
 
 1. Gå tillbaka till **WireGuard → Peers** i WinBox och klicka på **+**.
 2. Fyll i följande:
-   * **Interface:** `wg-p2s` *(Viktigt att rätt gränssnitt väljs).*
-   * **Public Key:** `<KLIENTENS_PUBLIC_KEY>`
-   * **Allowed Address:** `10.200.200.2/32`
-   * **Comment:** `Laptop-Admin`
+   - **Interface:** `wg-p2s` *(Viktigt att rätt gränssnitt väljs).*
+   - **Public Key:** `<KLIENTENS_PUBLIC_KEY>`
+   - **Allowed Address:** `<VPN_KLIENT_1_IP>/32`
+   - **Comment:** `Laptop-Admin`
 3. Klicka på **OK**.
 
 ---
@@ -121,26 +121,26 @@ Som standard blockerar MikroTiks brandvägg inkommande trafik från internet (`W
 Gå till **IP → Firewall → Filter Rules**:
 
 ### 1. Tillåt WireGuard-handskakning utifrån (`input`-kedjan)
-* **Chain:** `input` *(Trafik adresserad till själva routern)*
-* **Protocol:** `17 (udp)`
-* **Dst. Port:** `51820`
-* **In. Interface List:** `WAN`
-* **Action:** `accept` | **Comment:** `Allow WireGuard Handshake`
-* *Placering:* Dra regeln **ovanför** standardregeln som droppar all övrig trafik från WAN.
+- **Chain:** `input` *(Trafik adresserad till själva routern)*
+- **Protocol:** `17 (udp)`
+- **Dst. Port:** `<VPN_PORT>`
+- **In. Interface List:** `WAN`
+- **Action:** `accept` | **Comment:** `Allow WireGuard Handshake`
+- *Placering:* Dra regeln **ovanför** standardregeln som droppar all övrig trafik från WAN.
 
 ### 2. Tillåt endast SSH till Proxmox och blockera resten (`forward`-kedjan)
-* **Regel A (Tillåt SSH):**
-  * **Chain:** `forward` *(Trafik som passerar genom routern mellan två nätverk)*
-  * **Src. Address:** `10.200.200.2`
-  * **Dst. Address:** `192.168.10.50` *(Proxmox IP)*
-  * **Protocol:** `6 (tcp)`
-  * **Dst. Port:** `22`
-  * **Action:** `accept` | **Comment:** `Allow VPN Laptop SSH to Proxmox`
-* **Regel B (Blockera övrig LAN-åtkomst):**
-  * **Chain:** `forward`
-  * **In. Interface:** `wg-p2s`
-  * **Action:** `drop` | **Comment:** `Drop all other VPN traffic`
-* *Placering:* Se till att **Regel A ligger direkt ovanför Regel B**, och att båda ligger ovanför routerns default-drop-regler i `forward`-kedjan.
+- **Regel A (Tillåt SSH):**
+  - **Chain:** `forward` *(Trafik som passerar genom routern mellan två nätverk)*
+  - **Src. Address:** `<VPN_KLIENT_1_IP>`
+  - **Dst. Address:** `<PROXMOX_IP>` *(Proxmox server-IP)*
+  - **Protocol:** `6 (tcp)`
+  - **Dst. Port:** `22`
+  - **Action:** `accept` | **Comment:** `Allow VPN Laptop SSH to Proxmox`
+- **Regel B (Blockera övrig LAN-åtkomst):**
+  - **Chain:** `forward`
+  - **In. Interface:** `wg-p2s`
+  - **Action:** `drop` | **Comment:** `Drop all other VPN traffic`
+- *Placering:* Se till att **Regel A ligger direkt ovanför Regel B**, och att båda ligger ovanför routerns default-drop-regler i `forward`-kedjan.
 
 ---
 
@@ -148,11 +148,11 @@ Gå till **IP → Firewall → Filter Rules**:
 
 Om fler enheter (t.ex. mobiltelefon eller en reservdator) ska läggas till i framtiden behöver grundkonfigurationen inte röras. Endast tre steg upprepas:
 
-1. **Skapa nytt nyckelpar** i den nya enhetens WireGuard-app och ge den nästa lediga IP-adress (`10.200.200.3/32`). *(Återanvänd aldrig nycklar mellan enheter).*
-2. **Lägg till ny Peer** under **WireGuard → Peers** på MikroTik med enhetens publika nyckel och `Allowed Address: 10.200.200.3/32`.
+1. **Skapa nytt nyckelpar** i den nya enhetens WireGuard-app och ge den nästa lediga IP-adress (`<VPN_KLIENT_2_IP>/32`). *(Återanvänd aldrig nycklar mellan enheter).*
+2. **Lägg till ny Peer** under **WireGuard → Peers** på MikroTik med enhetens publika nyckel och `Allowed Address: <VPN_KLIENT_2_IP>/32`.
 3. **Uppdatera brandväggen (`forward`-kedjan):**
-   * *Alternativ A (Granulär kontroll – rekommenderas):* Kopiera SSH-regeln för laptopen, ändra `Src. Address` till `10.200.200.3` och placera den ovanför drop-regeln. Gör det enkelt att stänga av en enskild enhet senare.
-   * *Alternativ B (Gruppåtkomst):* Ändra `Src. Address` i den befintliga regeln till hela subnätet `10.200.200.0/24` så att alla registrerade VPN-klienter automatiskt får SSH-åtkomst.
+   - *Alternativ A (Granulär kontroll – rekommenderas):* Kopiera SSH-regeln för laptopen, ändra `Src. Address` till `<VPN_KLIENT_2_IP>` och placera den ovanför drop-regeln. Gör det enkelt att stänga av en enskild enhet senare.
+   - *Alternativ B (Gruppåtkomst):* Ändra `Src. Address` i den befintliga regeln till hela subnätet `<VPN_SUBNAT>` så att alla registrerade VPN-klienter automatiskt får SSH-åtkomst.
 
 ---
 
@@ -163,13 +163,13 @@ För att säkerställa att tunneln och brandväggsreglerna fungerar som avsett:
 1. **Koppla bort från lokalt Wi-Fi** och dela internet via mobiltelefonens hotspot (test från insidan av det egna nätverket kan ge asymmetrisk routning).
 2. **Aktivera tunneln** i WireGuard-klienten på datorn.
 3. **Kontrollera handskakningen:**
-   * I klienten ska `Latest handshake` visas tillsammans med skickad/mottagen data.
-   * I WinBox under **WireGuard → Peers** ska räknarna för `Rx / Tx` räkna upp.
+   - I klienten ska `Latest handshake` visas tillsammans med skickad/mottagen data.
+   - I WinBox under **WireGuard → Peers** ska räknarna för `Rx / Tx` räkna upp.
 4. **Testa SSH-anslutningen:**
 
-       ssh root@192.168.10.50
+       ssh <ANVÄNDARE>@<PROXMOX_IP>
 
-5. **Verifiera brandväggsisoleringen:** Försök nå Proxmox webbgränssnitt (`[https://192.168.10.50:8006](https://192.168.10.50:8006)`) eller pinga en annan enhet på hemmanätverket. Anslutningen ska nekas och droppas av brandväggsregeln `Drop all other VPN traffic`.
+5. **Verifiera brandväggsisoleringen:** Försök nå Proxmox webbgränssnitt (`https://<PROXMOX_IP>:8006`) eller pinga en annan enhet på hemmanätverket. Anslutningen ska nekas och droppas av brandväggsregeln `Drop all other VPN traffic`.
 
 ---
 
